@@ -190,7 +190,7 @@ jobs:
 
       - name: restore cache
         if: steps.resolve_target.outputs.history_skip != '1' && inputs.workflow_mode != 'background_history'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             cache/spotify
