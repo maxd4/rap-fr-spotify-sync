@@ -34,8 +34,8 @@ class PlaylistWorkflowAddOnlyTests(unittest.TestCase):
         self.assertIn("py -3.11 main.py", reusable)
         self.assertIn("SPOTIFY_SKIP_CLEANUP: ${{ inputs.workflow_mode == 'playlist' && '1' || '' }}", reusable)
         self.assertIn("STRICT_SOURCE_FAILURE: ${{ inputs.workflow_mode == 'playlist' && 'true' || '' }}", reusable)
-        self.assertIn("actions/checkout@v6", reusable)
-        self.assertIn("actions/cache@v5", reusable)
+        self.assertIn("actions/checkout@v7", reusable)
+        self.assertIn("actions/cache@v6", reusable)
         self.assertIn("py -3.11 scripts\\quality_gate.py", reusable)
         self.assertNotIn("py -3.11 -m pytest -q", reusable)
         self.assertIn("py -3.11 -m pip install --disable-pip-version-check --no-warn-script-location -r requirements-dev.txt", reusable)
@@ -50,7 +50,7 @@ class PlaylistWorkflowAddOnlyTests(unittest.TestCase):
         self.assertNotIn("reconcile_playlist_windows.py", workflow)
         self.assertNotIn("push:\n    branches:\n      - main", workflow)
         self.assertNotIn("py -3.11 main.py", workflow)
-        self.assertNotIn("actions/cache@v5", workflow)
+        self.assertNotIn("actions/cache@v6", workflow)
         self.assertNotIn("SPOTIFY_SKIP_CLEANUP", workflow)
 
 

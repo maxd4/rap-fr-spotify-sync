@@ -11,6 +11,8 @@ class QualityWorkflowTests(unittest.TestCase):
         self.assertIn("pull_request:", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertIn("actions/checkout@v7", workflow)
+        self.assertIn("actions/setup-python@v7", workflow)
         self.assertIn('python-version: "3.11"', workflow)
         self.assertIn("-r requirements-dev.txt", workflow)
         self.assertIn("python scripts/quality_gate.py", workflow)

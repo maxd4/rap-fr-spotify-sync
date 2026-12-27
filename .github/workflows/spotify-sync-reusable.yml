@@ -54,7 +54,7 @@ jobs:
     runs-on: ${{ inputs.workflow_mode == 'playlist' && 'spotify' || inputs.workflow_mode == 'audit' && 'spotify' || 'windows-2025-vs2026' }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
@@ -190,7 +190,7 @@ jobs:
 
       - name: restore cache
         if: steps.resolve_target.outputs.history_skip != '1' && inputs.workflow_mode != 'background_history'
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             cache/spotify
@@ -261,7 +261,7 @@ jobs:
 
       - name: upload read-only audit artifact
         if: always() && inputs.workflow_mode == 'audit'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: spotify-readonly-audit-${{ github.run_id }}
           path: ${{ runner.temp }}\spotify-audit-${{ github.run_id }}.json
