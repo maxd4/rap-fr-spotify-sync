@@ -54,7 +54,7 @@ jobs:
     runs-on: ${{ inputs.workflow_mode == 'playlist' && 'spotify' || inputs.workflow_mode == 'audit' && 'spotify' || 'windows-2025-vs2026' }}
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
