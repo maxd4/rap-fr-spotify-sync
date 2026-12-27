@@ -1,0 +1,54 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = [
+  ".git",
+  ".venv",
+  "actions-runner",
+  ".pytest_cache",
+  "__pycache__",
+  "cache",
+  "state",
+  "reports",
+  ".artifacts",
+  "artifacts",
+]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = ["E501"]
+per-file-ignores = { "src/spotify_automation/cli/main.py" = ["F401"], "src/spotify_automation/runtime.py" = ["F401"] }
+
+[tool.coverage.run]
+branch = true
+source = ["src/spotify_automation"]
+omit = [
+  "*/.git/*",
+  "*/.venv/*",
+  "*/actions-runner/*",
+  "*/__pycache__/*",
+  "*/cache/*",
+  "*/state/*",
+  "*/reports/*",
+  "*/.artifacts/*",
+  "*/artifacts/*",
+]
+
+[tool.coverage.report]
+exclude_also = [
+  "if __name__ == .__main__.:",
+  "raise NotImplementedError",
+]
+
+[tool.deptry]
+known_first_party = ["spotify_automation"]
+extend_exclude = [
+  "^\\.git/",
+  "^\\.venv/",
+  "^actions-runner/",
+  "^cache/",
+  "^state/",
+  "^reports/",
+  "^\\.artifacts/",
+  "^artifacts/",
+]

@@ -1,0 +1,28 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+PRIVATE.txt
+
+# Local tooling and generated files
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+**/*.pyc
+.pytest_cache/
+**/.pytest_cache/
+.ruff_cache/
+.artifacts/
+cache/
+state/
+reports/
+.genius_cache/
+.spotify_cache/
+.playwright-mcp/
+Spotify_history/
+scratch/
+plan.txt
+*.tmp
+*.temp
+*.part

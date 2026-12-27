@@ -1,0 +1,53 @@
+name: Operations - Playlist History
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      playlist_id:
+        description: "Spotify playlist ID to maintain manually"
+        required: false
+        type: string
+      history_namespace:
+        description: "History namespace for a manual playlist run"
+        required: false
+        type: string
+      backfill_start_date:
+        description: "Start date for a manual Genius backfill (YYYY-MM-DD)"
+        required: false
+        type: string
+      backfill_end_date:
+        description: "End date for a manual Genius backfill (YYYY-MM-DD)"
+        required: false
+        type: string
+      background_catchup:
+        description: "Force the canonical cumulative background catch-up"
+        required: false
+        default: false
+        type: boolean
+      audit:
+        description: "Run one authenticated read-only Spotify/Genius audit"
+        required: false
+        default: false
+        type: boolean
+      audit_live_run_id:
+        description: "Completed LIVE run whose Genius queue is the audit baseline"
+        required: false
+        default: "34040099724"
+        type: string
+
+jobs:
+  sync:
+    uses: ./.github/workflows/spotify-sync-reusable.yml
+    permissions:
+      contents: write
+    with:
+      workflow_mode: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.audit == 'true' && 'audit' || github.event_name == 'schedule' && 'background_history' || (github.event.inputs.background_catchup == 'true' && 'background_history' || 'history') }}
+      playlist_id: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.playlist_id || '' }}
+      history_namespace: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.history_namespace || github.event.inputs.playlist_id) || '' }}
+      backfill_start_date: ${{ github.event.inputs.backfill_start_date }}
+      backfill_end_date: ${{ github.event.inputs.backfill_end_date }}
+      force_background: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.background_catchup || 'false' }}
+      audit_live_run_id: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.audit_live_run_id || '34040099724' }}
+    secrets: inherit

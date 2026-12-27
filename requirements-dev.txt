@@ -1,0 +1,9 @@
+-r requirements.txt
+pytest
+pytest-cov
+ruff
+vulture
+deptry
+radon
+bandit
+pip-audit

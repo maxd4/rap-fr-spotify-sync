@@ -1,0 +1,344 @@
+name: Internal - Spotify Sync Reusable
+
+on:
+  workflow_call:
+    inputs:
+      workflow_mode:
+        description: "Workflow mode: playlist, history, or background_history"
+        required: true
+        type: string
+      playlist_id:
+        description: "Playlist ID for add-only or manual history runs"
+        required: false
+        type: string
+        default: ""
+      history_namespace:
+        description: "Namespace for a manual history run"
+        required: false
+        type: string
+        default: ""
+      backfill_start_date:
+        description: "Start date for a manual Genius backfill (YYYY-MM-DD)"
+        required: false
+        type: string
+        default: ""
+      backfill_end_date:
+        description: "End date for a manual Genius backfill (YYYY-MM-DD)"
+        required: false
+        type: string
+        default: ""
+      force_background:
+        description: "Force a background history run without waiting 48 hours"
+        required: false
+        type: string
+        default: "false"
+      audit_live_run_id:
+        description: "Completed LIVE run whose Genius queue is the audit baseline"
+        required: false
+        type: string
+        default: "34040099724"
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  SPOTIFY_NOT_FOUND_COOLDOWN_DAYS: "6"
+
+concurrency:
+  group: rap-playlist-canonical-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ${{ inputs.workflow_mode == 'playlist' && 'spotify' || inputs.workflow_mode == 'audit' && 'spotify' || 'windows-2025-vs2026' }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: ensure git tools in path
+        shell: powershell
+        run: |
+          $gitUsrPath = "C:\Program Files\Git\usr\bin"
+          if (Test-Path $gitUsrPath) {
+            Add-Content -Path $env:GITHUB_PATH -Value "$gitUsrPath"
+          }
+
+      - name: check python
+        shell: cmd
+        run: py -3.11 --version
+
+      - name: resolve execution target
+        id: resolve_target
+        shell: powershell
+        env:
+          SPOTIFY_PLAYLIST_ID: ${{ secrets.SPOTIFY_PLAYLIST_ID }}
+        run: |
+          $workflowMode = "${{ inputs.workflow_mode }}"
+          $playlistId = "${{ inputs.playlist_id }}"
+          $productionPlaylistId = $env:SPOTIFY_PLAYLIST_ID
+          $manualNamespace = "${{ inputs.history_namespace }}"
+          $backfillStart = "${{ inputs.backfill_start_date }}"
+          $backfillEnd = "${{ inputs.backfill_end_date }}"
+
+          if ($workflowMode -eq "audit") {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_skip=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "advance_scheduler=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_mode=audit"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_namespace="
+            Add-Content -Path $env:GITHUB_OUTPUT -Value ("playlist_id=" + $productionPlaylistId)
+            exit 0
+          }
+
+          if ($workflowMode -eq "playlist") {
+            # Production playlist mode uses the inherited secret; manual history uses inputs.playlist_id.
+            $playlistId = $productionPlaylistId
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_skip=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "advance_scheduler=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_mode=playlist"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_namespace="
+            Add-Content -Path $env:GITHUB_OUTPUT -Value ("playlist_id=" + $playlistId)
+            exit 0
+          }
+
+          if ($workflowMode -eq "background_history") {
+            if ([string]::IsNullOrWhiteSpace($productionPlaylistId)) {
+              throw "Missing SPOTIFY_PLAYLIST_ID for background_history."
+            }
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_skip=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "advance_scheduler=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_mode=background_history"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_namespace="
+            Add-Content -Path $env:GITHUB_OUTPUT -Value ("playlist_id=" + $productionPlaylistId)
+            exit 0
+          }
+
+          $manualMode = -not [string]::IsNullOrWhiteSpace($playlistId)
+          if ($manualMode) {
+            $namespace = if ([string]::IsNullOrWhiteSpace($manualNamespace)) {
+              "playlist_" + ($playlistId -replace "[^A-Za-z0-9._-]+", "_")
+            } else {
+              $manualNamespace
+            }
+            $selection = @{
+              skip = $false
+              index = 0
+              target = @{
+                kind = "playlist"
+                name = "manual"
+                namespace = $namespace
+                playlist_id = $playlistId
+              }
+              next_index = 0
+            }
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_skip=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "advance_scheduler=0"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_mode=playlist"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_namespace=$namespace"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "playlist_id=$playlistId"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value ("target_json=" + ($selection | ConvertTo-Json -Compress -Depth 5))
+            exit 0
+          }
+
+          $selectionJson = py -3.11 history_scheduler.py --select
+          $selection = $selectionJson | ConvertFrom-Json
+          if ($selection.skip) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "history_skip=1"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "skip_reason=$($selection.reason)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "skip_message=$($selection.message)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "advance_scheduler=0"
+            exit 0
+          }
+
+          $target = $selection.target
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "history_skip=0"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "advance_scheduler=1"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "history_mode=$($target.kind)"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "history_namespace=$($target.namespace)"
+          if ($target.kind -eq "playlist") {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "playlist_id=$($target.playlist_id)"
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value ("next_index=" + $selection.next_index)
+          Add-Content -Path $env:GITHUB_OUTPUT -Value ("target_index=" + $selection.index)
+          Add-Content -Path $env:GITHUB_OUTPUT -Value ("target_json=" + ($selection | ConvertTo-Json -Compress -Depth 5))
+
+      - name: validate required secrets
+        if: steps.resolve_target.outputs.history_skip != '1'
+        shell: cmd
+        env:
+          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+          SPOTIFY_PLAYLIST_ID: ${{ secrets.SPOTIFY_PLAYLIST_ID }}
+        run: |
+          @echo off
+          set MISSING=
+          if "%SPOTIFY_CLIENT_ID%"=="" set MISSING=%MISSING% SPOTIFY_CLIENT_ID
+          if "%SPOTIFY_CLIENT_SECRET%"=="" set MISSING=%MISSING% SPOTIFY_CLIENT_SECRET
+          if "%SPOTIFY_REFRESH_TOKEN%"=="" set MISSING=%MISSING% SPOTIFY_REFRESH_TOKEN
+          if "%WORKFLOW_MODE%"=="playlist" if "%SPOTIFY_PLAYLIST_ID%"=="" set MISSING=%MISSING% SPOTIFY_PLAYLIST_ID
+          if "%WORKFLOW_MODE%"=="background_history" if "%SPOTIFY_PLAYLIST_ID%"=="" set MISSING=%MISSING% SPOTIFY_PLAYLIST_ID
+          if "%WORKFLOW_MODE%"=="audit" if "%SPOTIFY_PLAYLIST_ID%"=="" set MISSING=%MISSING% SPOTIFY_PLAYLIST_ID
+          if not "%MISSING%"=="" (
+            echo Missing required GitHub Actions secrets:%MISSING%
+            exit /b 1
+          )
+
+      - name: restore cache
+        if: steps.resolve_target.outputs.history_skip != '1' && inputs.workflow_mode != 'background_history'
+        uses: actions/cache@v5
+        with:
+          path: |
+            cache/spotify
+          key: spotify-auto-${{ runner.os }}-${{ hashFiles('requirements.txt', 'main.py', 'src/spotify_automation/config.py', 'src/spotify_automation/runtime.py', 'src/spotify_automation/infrastructure/paths.py', 'src/spotify_automation/domain/releases.py', 'src/spotify_automation/cli/main.py', '.github/workflows/spotify-sync-reusable.yml') }}
+          restore-keys: |
+            spotify-auto-${{ runner.os }}-
+
+      - name: install dependencies
+        if: steps.resolve_target.outputs.history_skip != '1'
+        shell: cmd
+        run: py -3.11 -m pip install --disable-pip-version-check --no-warn-script-location -r requirements-dev.txt
+
+      - name: QUALITY GATE
+        id: quality_gate
+        if: steps.resolve_target.outputs.history_skip != '1'
+        shell: cmd
+        run: py -3.11 scripts\quality_gate.py
+
+      - name: configure backfill window
+        if: success() && steps.quality_gate.outcome == 'success' && steps.resolve_target.outputs.history_skip != '1' && inputs.workflow_mode == 'playlist'
+        shell: powershell
+        run: |
+          $backfillStart = "${{ inputs.backfill_start_date }}"
+          $backfillEnd = "${{ inputs.backfill_end_date }}"
+          $useBackfill = -not [string]::IsNullOrWhiteSpace($backfillStart)
+          Add-Content -Path $env:GITHUB_ENV -Value ("BACKFILL_MODE=" + ($(if ($useBackfill) { "1" } else { "0" })))
+          if ($useBackfill) {
+            Add-Content -Path $env:GITHUB_ENV -Value ("BACKFILL_START_DATE=" + $backfillStart)
+            if (-not [string]::IsNullOrWhiteSpace($backfillEnd)) {
+              Add-Content -Path $env:GITHUB_ENV -Value ("BACKFILL_END_DATE=" + $backfillEnd)
+            }
+          }
+
+      - name: run sync
+        if: success() && steps.quality_gate.outcome == 'success' && steps.resolve_target.outputs.history_skip != '1'
+        shell: cmd
+        run: |
+          if "%WORKFLOW_MODE%"=="audit" (
+            py -3.11 scripts\audit_spotify_readonly.py --live-run-id "%AUDIT_LIVE_RUN_ID%" --output "%AUDIT_OUTPUT_PATH%"
+          ) else if "%WORKFLOW_MODE%"=="playlist" (
+            py -3.11 main.py
+          ) else if "%WORKFLOW_MODE%"=="background_history" (
+            if "%FORCE_BACKGROUND%"=="true" (
+              py -3.11 history_catchup.py --force
+            ) else (
+              py -3.11 history_catchup.py
+            )
+          ) else (
+            if "%HISTORY_MODE%"=="liked_songs" (
+              py -3.11 history_liked_songs.py
+            ) else (
+              py -3.11 history_playlist_snapshot.py
+            )
+          )
+        env:
+          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          HISTORY_MODE: ${{ steps.resolve_target.outputs.history_mode }}
+          HISTORY_NAMESPACE: ${{ steps.resolve_target.outputs.history_namespace }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+          SPOTIFY_PLAYLIST_ID: ${{ steps.resolve_target.outputs.playlist_id }}
+          FORCE_BACKGROUND: ${{ inputs.force_background }}
+          AUDIT_LIVE_RUN_ID: ${{ inputs.audit_live_run_id }}
+          AUDIT_OUTPUT_PATH: ${{ runner.temp }}\spotify-audit-${{ github.run_id }}.json
+          SPOTIFY_SKIP_CLEANUP: ${{ inputs.workflow_mode == 'playlist' && '1' || '' }}
+          STRICT_SOURCE_FAILURE: ${{ inputs.workflow_mode == 'playlist' && 'true' || '' }}
+
+      - name: upload read-only audit artifact
+        if: always() && inputs.workflow_mode == 'audit'
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotify-readonly-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}\spotify-audit-${{ github.run_id }}.json
+          if-no-files-found: error
+
+      - name: advance scheduler
+        if: success() && steps.quality_gate.outcome == 'success' && steps.resolve_target.outputs.history_skip != '1' && steps.resolve_target.outputs.advance_scheduler == '1'
+        shell: powershell
+        run: |
+          $targetJson = '${{ steps.resolve_target.outputs.target_json }}'
+          $targetJsonPath = Join-Path $env:RUNNER_TEMP "history-target.json"
+          Set-Content -Path $targetJsonPath -Value $targetJson -Encoding utf8
+          py -3.11 history_scheduler.py --advance --next-index ${{ steps.resolve_target.outputs.next_index }} --target-json-file "$targetJsonPath"
+
+      - name: commit state
+        if: success() && steps.quality_gate.outcome == 'success' && inputs.workflow_mode == 'playlist'
+        shell: cmd
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          HISTORY_NAMESPACE: ${{ steps.resolve_target.outputs.history_namespace }}
+        run: |
+          @echo off
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          py -3.11 scripts\stage_canonical_state.py --require-runtime
+          if errorlevel 1 exit /b 1
+          git diff --cached --quiet
+          if errorlevel 1 goto commit_changes
+          echo No changes to commit.
+          exit /b 0
+
+          :commit_changes
+          git pull --rebase --autostash origin %BRANCH_NAME%
+          git commit -m "chore: update playlist state"
+          git push origin HEAD:%BRANCH_NAME%
+
+      - name: commit state
+        if: success() && steps.quality_gate.outcome == 'success' && inputs.workflow_mode == 'history' && steps.resolve_target.outputs.history_skip != '1'
+        shell: cmd
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          HISTORY_NAMESPACE: ${{ steps.resolve_target.outputs.history_namespace }}
+        run: |
+          @echo off
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git pull --rebase --autostash origin %BRANCH_NAME%
+          py -3.11 scripts\stage_canonical_state.py
+          if errorlevel 1 exit /b 1
+          git diff --cached --quiet
+          if errorlevel 1 goto commit_changes
+          echo No changes to commit.
+          exit /b 0
+
+          :commit_changes
+          git commit -m "chore: update history state"
+          git push origin HEAD:%BRANCH_NAME%
+
+      - name: commit background history state
+        if: success() && steps.quality_gate.outcome == 'success' && inputs.workflow_mode == 'background_history'
+        shell: cmd
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          @echo off
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git pull --rebase --autostash origin %BRANCH_NAME%
+          git add -- state/listening_history.json state/listening_history_progress.json
+          git diff --cached --quiet
+          if errorlevel 1 goto commit_changes
+          echo No history changes to commit.
+          exit /b 0
+
+          :commit_changes
+          git commit -m "chore: update background listening history"
+          git push origin HEAD:%BRANCH_NAME%

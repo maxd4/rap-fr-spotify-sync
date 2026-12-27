@@ -1,0 +1,26 @@
+name: Production - Spotify Playlist
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      backfill_start_date:
+        description: "Start date for a manual Genius backfill (YYYY-MM-DD)"
+        required: false
+        type: string
+      backfill_end_date:
+        description: "End date for a manual Genius backfill (YYYY-MM-DD)"
+        required: false
+        type: string
+
+jobs:
+  sync:
+    uses: ./.github/workflows/spotify-sync-reusable.yml
+    permissions:
+      contents: write
+    with:
+      workflow_mode: playlist
+      backfill_start_date: ${{ github.event.inputs.backfill_start_date }}
+      backfill_end_date: ${{ github.event.inputs.backfill_end_date }}
+    secrets: inherit

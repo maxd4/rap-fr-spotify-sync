@@ -1,0 +1,40 @@
+name: Feature request
+description: Describe a user need and its effect on sync safety invariants.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Need
+      description: What user problem or task should this feature address?
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Expected impact
+      description: Describe the expected behavior and who benefits.
+    validations:
+      required: true
+  - type: dropdown
+    id: add_only_invariant
+    attributes:
+      label: Impact on the add-only invariant
+      options:
+        - Preserves add-only behavior
+        - Would require changing add-only behavior
+        - Unsure
+    validations:
+      required: true
+  - type: dropdown
+    id: fail_closed_invariant
+    attributes:
+      label: Impact on fail-closed behavior
+      options:
+        - Preserves fail-closed behavior
+        - Would require changing fail-closed behavior
+        - Unsure
+    validations:
+      required: true
