@@ -13,6 +13,10 @@ from spotify_automation.infrastructure.run_reporting import (
 
 
 class NotFoundRetriesReportTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Path(".artifacts").mkdir(exist_ok=True)
+
     def entry(self, date="2026-06-01"):
         return {
             "date": f"{date} 00:00:00",
@@ -278,7 +282,7 @@ class NotFoundRetriesReportTests(unittest.TestCase):
             self.assertEqual(payload["entries"], [])
             self.assertEqual(payload["counts"]["UNKNOWN"], 0)
 
-    def test_fresh_checkout_contains_the_published_report(self):
+    def test_fresh_public_checkout_does_not_require_a_published_report(self):
         repo = Path(__file__).resolve().parents[2]
         with TemporaryDirectory(dir=Path(".artifacts")) as temp_dir:
             fresh_checkout = Path(temp_dir) / "fresh-checkout"
@@ -289,7 +293,7 @@ class NotFoundRetriesReportTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue((fresh_checkout / "reports/not_found_retries.json").is_file())
+            self.assertFalse((fresh_checkout / "reports/not_found_retries.json").exists())
 
     def test_recovery_anchor_error_regenerates_report_without_persistence(self):
         with TemporaryDirectory(dir=Path(".artifacts")) as temp_dir:

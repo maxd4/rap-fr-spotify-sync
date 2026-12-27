@@ -37,8 +37,29 @@ REQUIRED_RUNTIME_ARTIFACTS = (
     "reports/not_found_retries.json",
 )
 
+PUBLIC_RUNTIME_ARTIFACT_PREFIXES = ("state/", "reports/", "cache/")
+PUBLIC_RUNTIME_ARTIFACTS = (".env", "PRIVATE.txt")
+
 
 class StageabilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Path(".artifacts").mkdir(exist_ok=True)
+
+    def _write_stageable_gitignore(self, repo):
+        (repo / ".gitignore").write_text(
+            "state/*\n"
+            "!state/processed_albums*.json\n"
+            "!state/processed_tracks*.json\n"
+            "!state/listening_history*.json\n"
+            "!state/history_library_liked*.json\n"
+            "!state/rejected_tracks.json\n"
+            "reports/*\n"
+            "!reports/*.txt\n"
+            "!reports/*.json\n",
+            encoding="utf-8",
+        )
+
     def _run_stager(self, repo, *, namespace=None):
         environment = os.environ.copy()
         if namespace is None:
@@ -109,10 +130,7 @@ class StageabilityTests(unittest.TestCase):
                 "",
             )
 
-            (repo / ".gitignore").write_text(
-                Path(".gitignore").read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
+            self._write_stageable_gitignore(repo)
             current_contract = self._run_stager(repo)
             self.assertEqual(current_contract.returncode, 0, current_contract.stderr)
             staged = set(
@@ -167,10 +185,7 @@ class StageabilityTests(unittest.TestCase):
         with TemporaryDirectory(dir=Path(".artifacts")) as temp_dir:
             repo = Path(temp_dir)
             self._initialize_repo(repo)
-            (repo / ".gitignore").write_text(
-                Path(".gitignore").read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
+            self._write_stageable_gitignore(repo)
             for relative_path in expected:
                 path = repo / relative_path
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -232,26 +247,31 @@ class StageabilityTests(unittest.TestCase):
 
 
 class RepositoryCompletenessTests(unittest.TestCase):
-    def test_real_repository_fresh_checkout_contains_required_runtime_artifacts(self):
+    @classmethod
+    def setUpClass(cls):
+        Path(".artifacts").mkdir(exist_ok=True)
+
+    def test_real_public_repository_has_no_private_runtime_artifacts(self):
         repo = Path(__file__).resolve().parents[2]
         tracked = set(
             subprocess.run(
-                [
-                    "git",
-                    "ls-tree",
-                    "-r",
-                    "--name-only",
-                    "HEAD",
-                    "--",
-                    *REQUIRED_RUNTIME_ARTIFACTS,
-                ],
+                ["git", "ls-tree", "-r", "--name-only", "HEAD"],
                 cwd=repo,
                 capture_output=True,
                 text=True,
                 check=True,
             ).stdout.splitlines()
         )
-        self.assertEqual(tracked, set(REQUIRED_RUNTIME_ARTIFACTS))
+        self.assertTrue((repo / "scripts/stage_canonical_state.py").is_file())
+        self.assertIn("scripts/stage_canonical_state.py", tracked)
+        self.assertFalse(
+            any(
+                path.startswith(PUBLIC_RUNTIME_ARTIFACT_PREFIXES)
+                or path in PUBLIC_RUNTIME_ARTIFACTS
+                for path in tracked
+            ),
+            sorted(tracked),
+        )
 
         artifacts_root = repo / ".artifacts"
         artifacts_root.mkdir(exist_ok=True)
@@ -261,15 +281,19 @@ class RepositoryCompletenessTests(unittest.TestCase):
                 ["git", "clone", "-q", "--no-local", str(repo), str(fresh_checkout)],
                 check=True,
             )
-            self.assertTrue(
-                all(
-                    (fresh_checkout / path).is_file()
-                    for path in REQUIRED_RUNTIME_ARTIFACTS
+            self.assertFalse(
+                any(
+                    (fresh_checkout / path).exists()
+                    for path in (*PUBLIC_RUNTIME_ARTIFACT_PREFIXES, *PUBLIC_RUNTIME_ARTIFACTS)
                 )
             )
 
 
 class NotFoundReportValidationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Path(".artifacts").mkdir(exist_ok=True)
+
     def test_zero_not_found_and_empty_report_pass(self):
         self.assertEqual(
             validate_not_found_report_membership({}, {"entries": []}),
