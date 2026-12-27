@@ -1,6 +1,6 @@
 {
-  "line_coverage": 91.76829268292683,
-  "branch_coverage": 82.87435456110155,
+  "line_coverage": 91.54,
+  "branch_coverage": 83.47,
   "max_cyclomatic_complexity": 35,
   "vulture_findings": 12,
   "deptry_findings": 0,
